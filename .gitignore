@@ -4,6 +4,7 @@ node_modules/
 # Next.js build output
 .next/
 out/
+*.tsbuildinfo
 
 # Environment files (local secrets - never commit)
 .env
@@ -26,3 +27,6 @@ yarn-error.log*
 # OS
 .DS_Store
 Thumbs.db
+
+# Internal development planning and audit notes
+docs/internal/

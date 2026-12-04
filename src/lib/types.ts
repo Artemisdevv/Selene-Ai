@@ -1,6 +1,26 @@
 export type Message = {
   role: "system" | "user" | "assistant";
   content: string;
+  attachments?: Attachment[];
+  usage?: MessageUsage;
+  reasoning?: string;
+};
+
+export type MessageUsage = {
+  inputTokens: number;
+  outputTokens: number;
+  reasoningTokens?: number;
+  source: "estimated" | "provider";
+};
+
+export type Attachment = {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  kind: "image" | "text";
+  textContent?: string;
+  dataUrl?: string;
 };
 
 export type GenerationParams = {
@@ -15,6 +35,16 @@ export type ProviderPreset = {
   baseUrl: string;
   defaultModel: string;
   apiKeyRequired: boolean;
+  protocol?: "openai-compatible" | "anthropic" | "gemini";
+  capabilities?: ProviderCapabilities;
+};
+
+export type ProviderCapabilities = {
+  streaming: boolean;
+  usage: boolean;
+  reasoning: boolean;
+  images: boolean;
+  tools: boolean;
 };
 
 export type ProviderConfig = {
@@ -41,6 +71,7 @@ export type AIErrorCode =
   | "rateLimit"
   | "network"
   | "timeout"
+  | "aborted"
   | "malformed"
   | "unknown";
 

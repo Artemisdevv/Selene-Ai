@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { ProviderConfig } from "@/lib/types";
 import { PROVIDER_PRESETS, findPreset } from "@/lib/providers";
 import { addConfig, setActiveConfigId, newConfigId } from "@/lib/storage";
+import { ProviderVerificationError, verifyProviderConnection } from "@/lib/onboarding-verification";
 
 type OnboardingProps = {
   onComplete: () => void;
@@ -20,12 +21,17 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
   const [models, setModels] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [verified, setVerified] = useState(false);
+  const [verificationStage, setVerificationStage] = useState("");
 
   const preset = providerId ? findPreset(providerId) : undefined;
 
   const handleProviderSelect = (id: string) => {
     setProviderId(id);
     setError(null);
+    setVerified(false);
+    setVerificationStage("");
     const p = findPreset(id);
     if (p) {
       setBaseUrl(p.baseUrl);
@@ -36,18 +42,40 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
     }
   };
 
+  const verifyConnection = async () => {
+    if (!baseUrl.trim() || !model.trim()) { setError("Enter a base URL and model before verifying."); return false; }
+    setVerifying(true);
+    setError(null);
+    try {
+      await verifyProviderConnection({ providerId, baseUrl: baseUrl.trim(), apiKey: apiKey.trim(), model: model.trim() }, (stage) => {
+        setVerificationStage(stage === "streaming" ? "Testing streamed replies…" : "Checking endpoint, credentials, and model…");
+      });
+      setVerified(true);
+      setVerificationStage("Endpoint, credentials, model, and streaming verified.");
+      return true;
+    } catch (cause) {
+      setVerified(false);
+      setVerificationStage("");
+      setError(cause instanceof ProviderVerificationError ? cause.message : "Unable to verify this provider.");
+      return false;
+    } finally { setVerifying(false); }
+  };
+
   const handleFetchModels = async () => {
     if (!baseUrl.trim()) return;
     setFetching(true);
     setError(null);
     try {
-      const res = await fetch(
-        `/api/models?baseUrl=${encodeURIComponent(baseUrl.trim())}&apiKey=${encodeURIComponent(apiKey.trim())}`
-      );
+      const res = await fetch("/api/models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ baseUrl: baseUrl.trim(), apiKey: apiKey.trim(), providerId }),
+      });
       if (!res.ok) throw new Error("Unable to reach endpoint");
       const data = await res.json();
-      setModels(Array.isArray(data.models) ? data.models : []);
-      if (data.models.length > 0 && !model) setModel(data.models[0]);
+      const discovered = Array.isArray(data.models) ? data.models : [];
+      setModels(discovered);
+      if (discovered.length > 0 && !model) { setModel(discovered[0]); setVerified(false); }
     } catch {
       setError("Unable to fetch models from this endpoint.");
     } finally {
@@ -57,10 +85,12 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving || verifying) return;
     if (!name.trim() || !providerId || !baseUrl.trim() || !model.trim()) {
       setError("Please fill in name, provider, base URL, and model.");
       return;
     }
+    if (!verified && !(await verifyConnection())) return;
     const config: ProviderConfig = {
       id: newConfigId(),
       name: name.trim(),
@@ -90,15 +120,15 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
     <>
       <h2 className="text-xl font-bold text-white mb-2">Welcome to Selene</h2>
       <p className="text-gray-400 text-sm mb-6">
-        Selene is a provider-agnostic AI chat companion. Bring your own API key and connect to any
-        OpenAI-compatible endpoint — OpenAI, Groq, OpenRouter, NVIDIA NIM, DeepSeek, Together AI,
-        Ollama, LM Studio, or your own server.
+        Selene is a provider-agnostic AI chat companion. Bring your own API key and connect to
+        OpenAI-compatible providers, native Anthropic Claude or Google Gemini, Cloudflare Workers AI,
+        Ollama, LM Studio, or a custom compatible endpoint.
       </p>
       <p className="text-xs text-gray-500 mb-6">
-        No account or subscription is required. Your API key is stored only in your browser and is
-        sent only to the provider you choose.
+        No Selene account is required. Provider keys stay in this browser tab, then pass through your Selene server to the selected provider.
       </p>
       <button
+        type="button"
         onClick={() => setStep("provider")}
         className="px-4 py-2 rounded bg-purple-600 text-white hover:bg-purple-700"
       >
@@ -113,6 +143,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
       <p className="text-gray-400 text-sm mb-4">Select the AI provider or endpoint you want to use.</p>
       <div className="space-y-2 mb-6">
         <button
+          type="button"
           onClick={() => handleProviderSelect("custom")}
           className={`w-full flex items-center justify-between px-3 py-2 rounded border text-left ${
             providerId === "custom"
@@ -125,6 +156,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
         </button>
         {PROVIDER_PRESETS.map((p) => (
           <button
+            type="button"
             key={p.id}
             onClick={() => handleProviderSelect(p.id)}
             className={`w-full flex items-center justify-between px-3 py-2 rounded border text-left ${
@@ -140,12 +172,14 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
       </div>
       <div className="flex justify-between">
         <button
+          type="button"
           onClick={() => setStep("welcome")}
           className="px-4 py-2 rounded bg-gray-700 text-white hover:bg-gray-600"
         >
           Back
         </button>
         <button
+          type="button"
           onClick={() => setStep("credentials")}
           disabled={!providerId}
           className={`px-4 py-2 rounded ${
@@ -166,7 +200,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
       <p className="text-gray-400 text-sm mb-4">
         {preset ? `Connect to ${preset.name}` : "Connect to your custom endpoint"}
       </p>
-      <form onSubmit={handleSave} className="space-y-3 mb-6">
+      <div className="space-y-3 mb-6">
         <div>
           <label className="block text-xs text-gray-400 mb-1">Configuration name</label>
           <input
@@ -180,7 +214,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
           <label className="block text-xs text-gray-400 mb-1">API base URL</label>
           <input
             value={baseUrl}
-            onChange={(e) => setBaseUrl(e.target.value)}
+            onChange={(e) => { setBaseUrl(e.target.value); setVerified(false); }}
             placeholder={preset?.baseUrl ?? "https://api.example.com/v1"}
             className="w-full p-2 rounded bg-gray-800 border border-gray-600 text-white focus:border-purple-500 focus:outline-none"
           />
@@ -191,7 +225,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
             <input
               type="password"
               value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
+              onChange={(e) => { setApiKey(e.target.value); setVerified(false); }}
               placeholder="sk-..."
               className="w-full p-2 rounded bg-gray-800 border border-gray-600 text-white focus:border-purple-500 focus:outline-none"
             />
@@ -202,7 +236,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
           <div className="flex gap-2">
             <input
               value={model}
-              onChange={(e) => setModel(e.target.value)}
+              onChange={(e) => { setModel(e.target.value); setVerified(false); }}
               placeholder="e.g. gpt-3.5-turbo"
               className="flex-1 p-2 rounded bg-gray-800 border border-gray-600 text-white focus:border-purple-500 focus:outline-none"
             />
@@ -230,11 +264,14 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
               ))}
             </div>
           )}
-          {error && <p className="text-xs text-red-400 mt-1">{error}</p>}
         </div>
-      </form>
+        {error && <p className="text-xs text-red-400 mt-1">{error}</p>}
+        <button type="button" onClick={() => void verifyConnection()} disabled={verifying || !baseUrl.trim() || !model.trim()} className="rounded border border-gray-600 px-3 py-2 text-xs text-gray-200 disabled:opacity-50">{verifying ? "Verifying…" : verified ? "Connection verified" : "Verify connection"}</button>
+        {verificationStage && <p role="status" className="text-xs text-gray-400">{verificationStage}</p>}
+      </div>
       <div className="flex justify-between">
         <button
+          type="button"
           onClick={() => setStep("provider")}
           className="px-4 py-2 rounded bg-gray-700 text-white hover:bg-gray-600"
         >
@@ -259,7 +296,7 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
         Your provider is configured. Start chatting with Selene. You can add or switch providers
         anytime from Settings.
       </p>
-      <button onClick={handleFinish} className="px-4 py-2 rounded bg-purple-600 text-white hover:bg-purple-700">
+      <button type="button" onClick={handleFinish} className="px-4 py-2 rounded bg-purple-600 text-white hover:bg-purple-700">
         Open chat
       </button>
     </>
@@ -279,11 +316,12 @@ export default function Onboarding({ onComplete }: OnboardingProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
       <div className="bg-gray-900 border border-gray-700 rounded-xl p-6 w-full max-w-md shadow-2xl">
         <div className="flex items-center justify-between mb-6">
-          <h2 className="text-lg font-bold text-white">Onboarding</h2>
+          <h2 id="onboarding-title" className="text-lg font-bold text-white">Onboarding</h2>
           <button
+            type="button"
             onClick={onComplete}
             className="text-gray-400 hover:text-white"
           >

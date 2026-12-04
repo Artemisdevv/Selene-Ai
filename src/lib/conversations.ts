@@ -1,4 +1,4 @@
-import { Message } from "./types";
+import { GenerationParams, Message } from "./types";
 
 const CONVERSATIONS_KEY = "selene_ai_conversations";
 const ACTIVE_CONVERSATION_KEY = "selene_ai_active_conversation_id";
@@ -71,6 +71,11 @@ export type Conversation = {
   title: string;
   messages: Message[];
   configId: string | null;
+  systemPrompt?: string;
+  generationParams?: GenerationParams;
+  contextMessageLimit?: number;
+  parentId?: string;
+  branchAt?: number;
   createdAt: number;
   updatedAt: number;
 };

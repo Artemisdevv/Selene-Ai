@@ -13,8 +13,9 @@ type ProviderSettingsProps = {
   onConfigsChange: (configs: ProviderConfig[]) => void;
   onActiveChange: (id: string | null) => void;
   activeId: string | null;
-  onFetchModels: (baseUrl: string, apiKey: string) => Promise<string[]>;
+  onFetchModels: (baseUrl: string, apiKey: string, providerId: string) => Promise<string[]>;
   onClose: () => void;
+  embedded?: boolean;
 };
 
 export default function ProviderSettings({
@@ -24,6 +25,7 @@ export default function ProviderSettings({
   activeId,
   onFetchModels,
   onClose,
+  embedded = false,
 }: ProviderSettingsProps) {
   const [editing, setEditing] = useState<ProviderConfig | null>(null);
   const [name, setName] = useState("");
@@ -84,10 +86,13 @@ useEffect(() => {
 
     const genParams: Record<string, unknown> = {};
     const t = parseFloat(temperature);
+    if (temperature !== "" && (!Number.isFinite(t) || t < 0 || t > 2)) { setFetchError("Temperature must be between 0 and 2."); return; }
     if (!Number.isNaN(t)) genParams.temperature = t;
     const mt = parseInt(maxTokens, 10);
+    if (maxTokens !== "" && (!Number.isInteger(mt) || mt < 1 || mt > 1_000_000)) { setFetchError("Max tokens must be an integer from 1 to 1,000,000."); return; }
     if (!Number.isNaN(mt)) genParams.maxTokens = mt;
     const tp = parseFloat(topP);
+    if (topP !== "" && (!Number.isFinite(tp) || tp < 0 || tp > 1)) { setFetchError("Top P must be between 0 and 1."); return; }
     if (!Number.isNaN(tp)) genParams.topP = tp;
 
     const config: ProviderConfig = {
@@ -113,7 +118,7 @@ useEffect(() => {
       onActiveChange(config.id);
     }
     setEditing(null);
-    onClose();
+    if (!embedded) onClose();
   };
 
   const handleDelete = (id: string) => {
@@ -125,7 +130,7 @@ useEffect(() => {
 
   const handleSetActive = (id: string) => {
     onActiveChange(id);
-    onClose();
+    if (!embedded) onClose();
   };
 
   const handleFetchModels = async () => {
@@ -133,7 +138,7 @@ useEffect(() => {
     setFetching(true);
     setFetchError(null);
     try {
-      const models = await onFetchModels(baseUrl.trim(), apiKey.trim());
+      const models = await onFetchModels(baseUrl.trim(), apiKey.trim(), providerId);
       setFetchedModels(models);
       if (models.length > 0 && !model) setModel(models[0]);
     } catch {
@@ -149,14 +154,14 @@ useEffect(() => {
   }));
 
   return (
-    <div className="fixed inset-0 z-50 flex">
-      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => onClose()} />
-      <div className="relative w-full max-w-lg mx-auto h-full flex flex-col">
+    <div className={embedded ? "h-full min-h-0 flex flex-col" : "fixed inset-0 z-50 flex"}>
+      {!embedded && <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => onClose()} />}
+      <div className={embedded ? "w-full h-full flex flex-col" : "relative w-full max-w-lg mx-auto h-full flex flex-col"}>
         <div className="bg-gray-800 border border-gray-600 rounded-t-lg p-4 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-white">AI Provider Settings</h2>
           <button
             onClick={() => onClose()}
-            className="text-gray-400 hover:text-white"
+            className={embedded ? "hidden" : "text-gray-400 hover:text-white"}
           >
             ✕
           </button>
@@ -165,8 +170,7 @@ useEffect(() => {
           {!editing ? (
             <>
               <p className="text-sm text-gray-400">
-                Save multiple provider configurations and switch between them. Keys are stored
-                locally in your browser and are only sent to the provider you configure.
+                Save multiple provider configurations and switch between them. Keys are kept for this browser tab and pass through this Selene server to the provider you configure.
               </p>
               <div className="space-y-2">
                 {list.map((c) => (
@@ -264,30 +268,17 @@ useEffect(() => {
                   className="w-full p-2 rounded bg-gray-900 border border-gray-600 text-white focus:border-purple-500 focus:outline-none"
                 />
               </div>
-              {!findPreset(providerId)?.apiKeyRequired === false && (
-                <div>
-                  <label className="block text-xs text-gray-400 mb-1">API Key (optional)</label>
-                  <input
-                    type="password"
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                    placeholder="Leave empty if not required"
-                    className="w-full p-2 rounded bg-gray-900 border border-gray-600 text-white focus:border-purple-500 focus:outline-none"
-                  />
-                </div>
-              )}
-              {findPreset(providerId)?.apiKeyRequired !== false && (
-                <div>
-                  <label className="block text-xs text-gray-400 mb-1">API Key</label>
-                  <input
-                    type="password"
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                    placeholder="sk-..."
-                    className="w-full p-2 rounded bg-gray-900 border border-gray-600 text-white focus:border-purple-500 focus:outline-none"
-                  />
-                </div>
-              )}
+              <div>
+                <label className="block text-xs text-gray-400 mb-1">API Key{preset?.apiKeyRequired ? "" : " (optional)"}</label>
+                <input
+                  type="password"
+                  value={apiKey}
+                  required={preset?.apiKeyRequired ?? false}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  placeholder={preset?.apiKeyRequired ? "sk-..." : "Leave empty if not required"}
+                  className="w-full p-2 rounded bg-gray-900 border border-gray-600 text-white focus:border-purple-500 focus:outline-none"
+                />
+              </div>
               <div>
                 <label className="block text-xs text-gray-400 mb-1">Model ID</label>
                 <div className="flex gap-2">
